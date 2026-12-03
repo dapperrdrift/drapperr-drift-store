@@ -3,10 +3,11 @@ import { Inter, Geist_Mono } from 'next/font/google'
 import Script from 'next/script'
 import { Analytics } from '@vercel/analytics/next'
 import { WhatsAppButton } from '@/components/ui/whatsapp-button'
+import { MetaPixelPageView } from '@/components/analytics/meta-pixel-events'
+import { META_DOMAIN_VERIFICATION, META_PIXEL_ID } from '@/lib/meta/config'
 import './globals.css'
 
 const GA_MEASUREMENT_ID = 'G-B83PC2MCE2'
-const META_PIXEL_ID = '1058968160442019'
 
 const inter = Inter({
   subsets: ["latin"],
@@ -94,6 +95,9 @@ export const metadata: Metadata = {
     canonical: SITE_URL,
   },
   category: 'fashion',
+  other: {
+    'facebook-domain-verification': META_DOMAIN_VERIFICATION,
+  },
   icons: {
     icon: '/favicon.png?v=3',
     apple: '/favicon.png',
@@ -199,10 +203,27 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
         />
+        {/* Meta Pixel base code — inline in <head> so fbq exists before hydration.
+            PageView is fired by <MetaPixelPageView /> (with an event_id shared with the Conversions API). */}
+        <script
+          id="meta-pixel"
+          dangerouslySetInnerHTML={{
+            __html: `!function(f,b,e,v,n,t,s)
+{if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];
+s.parentNode.insertBefore(t,s)}(window, document,'script',
+'https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '${META_PIXEL_ID}');`,
+          }}
+        />
       </head>
       <body className="font-sans antialiased min-h-screen bg-background text-foreground">
         {children}
         <WhatsAppButton />
+        <MetaPixelPageView />
         <Analytics />
         <Script
           src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
@@ -214,20 +235,6 @@ export default function RootLayout({
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
             gtag('config', '${GA_MEASUREMENT_ID}');
-          `}
-        </Script>
-        <Script id="meta-pixel" strategy="afterInteractive">
-          {`
-            !function(f,b,e,v,n,t,s)
-            {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-            n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-            if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-            n.queue=[];t=b.createElement(e);t.async=!0;
-            t.src=v;s=b.getElementsByTagName(e)[0];
-            s.parentNode.insertBefore(t,s)}(window, document,'script',
-            'https://connect.facebook.net/en_US/fbevents.js');
-            fbq('init', '${META_PIXEL_ID}');
-            fbq('track', 'PageView');
           `}
         </Script>
         <noscript>

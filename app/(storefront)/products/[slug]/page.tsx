@@ -9,6 +9,7 @@ import { ProductInfo } from "@/components/products/product-info"
 import { ProductRating } from "@/components/reviews/product-rating"
 import { ReviewsSection } from "@/components/reviews/reviews-section"
 import { createClient } from "@/lib/supabase/server"
+import { MetaViewContent } from "@/components/analytics/meta-pixel-events"
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -207,6 +208,16 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   return (
     <div>
+      <MetaViewContent
+        data={{
+          content_ids: [product.id],
+          content_name: product.name,
+          content_type: 'product',
+          content_category: category,
+          contents: [{ id: product.id, quantity: 1, item_price: price }],
+          value: price,
+        }}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
