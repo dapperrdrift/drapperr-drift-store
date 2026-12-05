@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/hooks/use-toast"
+import { trackMetaEvent, trackMetaPurchase } from "@/lib/meta-pixel"
 
 // Declare the Razorpay global injected by the script
 declare global {
@@ -233,6 +234,19 @@ export default function CheckoutPage() {
     setCurrentStep("payment")
   }
 
+  useEffect(() => {
+    if (currentStep === "payment" && cartItems.length > 0) {
+      trackMetaEvent("InitiateCheckout", {
+        content_ids: cartItems.map((i) => i.variant_id),
+        content_type: "product",
+        num_items: cartItems.reduce((n, i) => n + i.quantity, 0),
+        value: cartTotal,
+        currency: "INR",
+      }, shippingAddress?.email)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep])
+
   const handlePayment = async () => {
     if (!shippingAddress) return
     setIsProcessing(true)
@@ -303,6 +317,7 @@ export default function CheckoutPage() {
 
           if (verifyRes.ok) {
             const verifyData = await verifyRes.json()
+            trackMetaPurchase(response.razorpay_order_id, orderAmount / 100, cartItems.map((i) => i.variant_id))
             setConfirmedOrderId(verifyData.dbOrderId)
             setCurrentStep("confirmation")
           } else {

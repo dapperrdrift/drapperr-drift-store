@@ -98,6 +98,10 @@ export const metadata: Metadata = {
     icon: '/favicon.png?v=3',
     apple: '/favicon.png',
   },
+  other: {
+    // Meta Business Manager domain verification
+    'facebook-domain-verification': '5l58hk6fjus9m157r7xddvq0n74uhv',
+  },
 }
 
 export const viewport: Viewport = {

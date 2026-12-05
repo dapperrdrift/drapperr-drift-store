@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { ensureRazorpayCaptured } from "@/lib/razorpay"
 import crypto from "crypto"
+import { sendMetaPurchase } from "@/lib/meta-capi"
 
 // Webhooks have no user session — must use the admin client to bypass RLS
 // This is a server-side fallback for the same flow as /api/payment/verify
@@ -109,6 +110,8 @@ async function handleOrderPaid(razorpay_order_id: string, payment_id: string) {
   if (payload.coupon_id) {
     await supabase.rpc('increment_coupon_usage', { p_coupon_id: payload.coupon_id })
   }
+
+  await sendMetaPurchase(payload, razorpay_order_id)
 }
 
 export async function POST(req: NextRequest) {

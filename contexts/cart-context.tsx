@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { trackMetaEvent } from "@/lib/meta-pixel"
 
 export interface CartItem {
   id: string           // cart_items.id
@@ -137,6 +138,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [loadCart, supabase.auth])
 
   const addItem = useCallback(async (variantId: string, qty = 1) => {
+    trackMetaEvent('AddToCart', { content_ids: [variantId], content_type: 'product', contents: [{ id: variantId, quantity: qty }] })
     const { data: { user } } = await supabase.auth.getUser()
 
     if (user) {
