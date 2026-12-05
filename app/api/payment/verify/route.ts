@@ -1,17 +1,18 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { ensureRazorpayCaptured } from "@/lib/razorpay"
 import crypto from "crypto"
-import { sendMetaPurchase } from "@/lib/meta-capi"
+import { sendPurchaseEvent, type MetaBrowserContext } from "@/lib/meta/capi"
 
 type CheckoutPayload = {
   user_id: string
-  items: { variant_id: string; quantity: number; unit_price: number }[]
+  items: { variant_id: string; product_id?: string; quantity: number; unit_price: number }[]
   shipping_address: Record<string, string>
   coupon_id: string | null
   discount_amount: number
   shipping_fee: number
   total_amount: number
+  meta?: MetaBrowserContext
 }
 
 export async function POST(req: NextRequest) {
@@ -194,10 +195,10 @@ export async function POST(req: NextRequest) {
       await adminDb.rpc('increment_coupon_usage', { p_coupon_id: payload.coupon_id })
     }
 
-    // Server-side Meta Conversions API Purchase (de-duplicated with the browser pixel via event id)
-    await sendMetaPurchase(payload, razorpay_order_id, req)
-
     // Shiprocket is created later from the admin "Ready to Ship" action.
+
+    // 6. Meta Conversions API Purchase (runs after the response is sent; never blocks checkout).
+    after(() => sendPurchaseEvent(order.id, payload))
 
     return NextResponse.json({
       verified: true,

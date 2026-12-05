@@ -7,9 +7,9 @@ import { ProductGrid } from "@/components/products/product-grid"
 import { ProductAccordion } from "@/components/products/product-accordion"
 import { ProductInfo } from "@/components/products/product-info"
 import { ProductRating } from "@/components/reviews/product-rating"
-import { ViewContentTracker } from "@/components/products/view-content-tracker"
 import { ReviewsSection } from "@/components/reviews/reviews-section"
 import { createClient } from "@/lib/supabase/server"
+import { MetaViewContent } from "@/components/analytics/meta-pixel-events"
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -208,6 +208,16 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   return (
     <div>
+      <MetaViewContent
+        data={{
+          content_ids: [product.id],
+          content_name: product.name,
+          content_type: 'product',
+          content_category: category,
+          contents: [{ id: product.id, quantity: 1, item_price: price }],
+          value: price,
+        }}
+      />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }}
@@ -216,7 +226,6 @@ export default async function ProductDetailPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
-      <ViewContentTracker productId={product.id} name={product.name} value={price} />
       {/* Breadcrumb */}
       <nav data-aos="fade-down" className="mx-auto max-w-7xl px-4 pt-6 pb-4 lg:px-8">
         <ol className="no-scrollbar flex items-center gap-2 overflow-x-auto whitespace-nowrap body-md text-muted-foreground">

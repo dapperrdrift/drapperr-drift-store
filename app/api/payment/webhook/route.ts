@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { ensureRazorpayCaptured } from "@/lib/razorpay"
 import crypto from "crypto"
-import { sendMetaPurchase } from "@/lib/meta-capi"
+import { sendPurchaseEvent, type MetaBrowserContext } from "@/lib/meta/capi"
 
 // Webhooks have no user session — must use the admin client to bypass RLS
 // This is a server-side fallback for the same flow as /api/payment/verify
@@ -10,12 +10,13 @@ import { sendMetaPurchase } from "@/lib/meta-capi"
 // The DB order is only created here once payment is confirmed captured.
 type CheckoutPayload = {
   user_id: string
-  items: { variant_id: string; quantity: number; unit_price: number }[]
+  items: { variant_id: string; product_id?: string; quantity: number; unit_price: number }[]
   shipping_address: Record<string, string>
   coupon_id: string | null
   discount_amount: number
   shipping_fee: number
   total_amount: number
+  meta?: MetaBrowserContext
 }
 
 async function handleOrderPaid(razorpay_order_id: string, payment_id: string) {
@@ -111,7 +112,9 @@ async function handleOrderPaid(razorpay_order_id: string, payment_id: string) {
     await supabase.rpc('increment_coupon_usage', { p_coupon_id: payload.coupon_id })
   }
 
-  await sendMetaPurchase(payload, razorpay_order_id)
+  // 6. Meta Conversions API Purchase — only reached when THIS path created the order,
+  // so the verify route and the webhook never both report the same purchase.
+  after(() => sendPurchaseEvent(order.id, payload))
 }
 
 export async function POST(req: NextRequest) {

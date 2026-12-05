@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getRazorpayMode } from "@/lib/razorpay"
+import { getBrowserContext } from "@/lib/meta/capi"
 
 interface CartItem {
   variant_id: string
@@ -10,7 +11,7 @@ interface CartItem {
 
 export async function POST(req: NextRequest) {
   try {
-    const { items, shippingAddress, couponId }: { items: CartItem[]; shippingAddress: Record<string, string>; couponId?: string } = await req.json()
+    const { items, shippingAddress, couponId, eventSourceUrl }: { items: CartItem[]; shippingAddress: Record<string, string>; couponId?: string; eventSourceUrl?: string } = await req.json()
 
     if (!items || !items.length || !shippingAddress) {
       return NextResponse.json({ error: "Invalid order data" }, { status: 400 })
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
     const variantIds: string[] = items.map((item) => item.variant_id)
     const { data: variants, error: variantsError } = await adminDb
       .from("variants")
-      .select("id, price_override, products(base_price)")
+      .select("id, product_id, price_override, products(base_price)")
       .in("id", variantIds)
 
     if (variantsError || !variants) {
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
     const priceMap = new Map(
       variants.map((v: any) => [v.id, v.price_override ?? v.products?.base_price ?? 0])
     )
+    const productIdMap = new Map(variants.map((v: any) => [v.id, v.product_id as string]))
 
     let subtotal = 0
     for (const item of items) {
@@ -127,6 +129,7 @@ export async function POST(req: NextRequest) {
       user_id: user.id,
       items: items.map((item) => ({
         variant_id: item.variant_id,
+        product_id: productIdMap.get(item.variant_id),
         quantity: item.quantity,
         unit_price: priceMap.get(item.variant_id) as number,
       })),
@@ -135,6 +138,9 @@ export async function POST(req: NextRequest) {
       discount_amount: discountAmount,
       shipping_fee: shippingFee,
       total_amount: totalAmount,
+      // Browser identifiers for the Meta Conversions API Purchase event (sent once the order is paid,
+      // possibly from the Razorpay webhook where no browser request is available).
+      meta: getBrowserContext(req, eventSourceUrl),
     }
 
     const { error: paymentError } = await adminDb

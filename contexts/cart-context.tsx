@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { trackMetaEvent } from "@/lib/meta-pixel"
+import { trackMetaEvent } from '@/lib/meta/pixel'
 
 export interface CartItem {
   id: string           // cart_items.id
@@ -34,6 +34,18 @@ const CartContext = createContext<CartContextType | null>(null)
 const GUEST_CART_KEY = 'dd_guest_cart'
 
 type GuestItem = { variantId: string; qty: number }
+
+function trackAddToCart(items: CartItem[], variantId: string, qty: number) {
+  const item = items.find((i) => i.variant_id === variantId)
+  if (!item) return
+  trackMetaEvent('AddToCart', {
+    content_ids: [item.product_id || item.variant_id],
+    content_name: item.name,
+    content_type: 'product',
+    contents: [{ id: item.product_id || item.variant_id, quantity: qty, item_price: item.price }],
+    value: item.price * qty,
+  })
+}
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([])
@@ -73,7 +85,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     })
   }, [supabase])
 
-  const loadCart = useCallback(async () => {
+  const loadCart = useCallback(async (): Promise<CartItem[]> => {
     setLoading(true)
     const { data: { user } } = await supabase.auth.getUser()
 
@@ -93,10 +105,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
       const dbItems = await fetchCartFromDB(user.id)
       setItems(dbItems)
+      setLoading(false)
+      return dbItems
     } else {
       // Guest: load from localStorage via variant IDs, enrich from DB
       const guestRaw = localStorage.getItem(GUEST_CART_KEY)
-      if (!guestRaw) { setItems([]); setLoading(false); return }
+      if (!guestRaw) { setItems([]); setLoading(false); return [] }
 
       const guestItems: GuestItem[] = JSON.parse(guestRaw)
       const variantIds = guestItems.map((g) => g.variantId)
@@ -124,8 +138,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         }
       })
       setItems(enriched)
+      setLoading(false)
+      return enriched
     }
-    setLoading(false)
   }, [supabase, fetchCartFromDB])
 
   useEffect(() => {
@@ -138,7 +153,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [loadCart, supabase.auth])
 
   const addItem = useCallback(async (variantId: string, qty = 1) => {
-    trackMetaEvent('AddToCart', { content_ids: [variantId], content_type: 'product', contents: [{ id: variantId, quantity: qty }] })
     const { data: { user } } = await supabase.auth.getUser()
 
     if (user) {
@@ -159,6 +173,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
       const dbItems = await fetchCartFromDB(user.id)
       setItems(dbItems)
+      trackAddToCart(dbItems, variantId, qty)
     } else {
       const guestRaw = localStorage.getItem(GUEST_CART_KEY)
       const guestItems: GuestItem[] = guestRaw ? JSON.parse(guestRaw) : []
@@ -169,7 +184,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
         guestItems.push({ variantId, qty })
       }
       localStorage.setItem(GUEST_CART_KEY, JSON.stringify(guestItems))
-      await loadCart()
+      const refreshed = await loadCart()
+      trackAddToCart(refreshed, variantId, qty)
     }
   }, [supabase, fetchCartFromDB, loadCart])
 

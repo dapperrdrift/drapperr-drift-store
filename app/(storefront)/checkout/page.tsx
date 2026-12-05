@@ -1,16 +1,17 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, Check, CreditCard, Loader2, MapPin, Shield } from "lucide-react"
 import { ShippingForm } from "@/components/checkout/shipping-form"
 import { OrderSummary } from "@/components/checkout/order-summary"
-import { useCart } from "@/contexts/cart-context"
+import { useCart, type CartItem } from "@/contexts/cart-context"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/hooks/use-toast"
-import { trackMetaEvent, trackMetaPurchase } from "@/lib/meta-pixel"
+import { trackMetaEvent, trackPixelOnly } from "@/lib/meta/pixel"
+import { purchaseEventId } from "@/lib/meta/config"
 
 // Declare the Razorpay global injected by the script
 declare global {
@@ -74,6 +75,21 @@ function loadRazorpayScript(): Promise<boolean> {
   })
 }
 
+function buildMetaCartData(items: CartItem[]) {
+  const contents = items.map((i) => ({
+    id: i.product_id || i.variant_id,
+    quantity: i.quantity,
+    item_price: i.price,
+  }))
+  return {
+    content_type: "product" as const,
+    content_ids: [...new Set(contents.map((c) => c.id))],
+    contents,
+    num_items: contents.reduce((n, c) => n + c.quantity, 0),
+    value: contents.reduce((n, c) => n + c.item_price * c.quantity, 0),
+  }
+}
+
 export default function CheckoutPage() {
   const { items: cartItems, total: cartTotal, loading: cartLoading } = useCart()
   const supabase = useMemo(() => createClient(), [])
@@ -124,6 +140,14 @@ export default function CheckoutPage() {
       isCancelled = true
     }
   }, [supabase])
+
+  // Meta: InitiateCheckout once per visit, as soon as the cart contents are known.
+  const initiateCheckoutSent = useRef(false)
+  useEffect(() => {
+    if (cartLoading || initiateCheckoutSent.current || cartItems.length === 0) return
+    initiateCheckoutSent.current = true
+    trackMetaEvent("InitiateCheckout", buildMetaCartData(cartItems))
+  }, [cartLoading, cartItems])
 
   if (cartLoading) {
     return (
@@ -234,22 +258,10 @@ export default function CheckoutPage() {
     setCurrentStep("payment")
   }
 
-  useEffect(() => {
-    if (currentStep === "payment" && cartItems.length > 0) {
-      trackMetaEvent("InitiateCheckout", {
-        content_ids: cartItems.map((i) => i.variant_id),
-        content_type: "product",
-        num_items: cartItems.reduce((n, i) => n + i.quantity, 0),
-        value: cartTotal,
-        currency: "INR",
-      }, shippingAddress?.email)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStep])
-
   const handlePayment = async () => {
     if (!shippingAddress) return
     setIsProcessing(true)
+    trackMetaEvent("AddPaymentInfo", { ...buildMetaCartData(cartItems), value: total })
 
     try {
       // 1. Load the Razorpay SDK
@@ -267,7 +279,8 @@ export default function CheckoutPage() {
         body: JSON.stringify({ 
           items: cartItems, 
           shippingAddress,
-          couponId: appliedCoupon?.couponId
+          couponId: appliedCoupon?.couponId,
+          eventSourceUrl: window.location.href,
         }),
       })
 
@@ -317,7 +330,14 @@ export default function CheckoutPage() {
 
           if (verifyRes.ok) {
             const verifyData = await verifyRes.json()
-            trackMetaPurchase(response.razorpay_order_id, orderAmount / 100, cartItems.map((i) => i.variant_id))
+            // Browser half of the Purchase event; the server already sent the CAPI half with the same event_id.
+            if (verifyData.dbOrderId) {
+              trackPixelOnly(
+                "Purchase",
+                { ...buildMetaCartData(cartItems), value: total, order_id: verifyData.dbOrderId },
+                purchaseEventId(verifyData.dbOrderId)
+              )
+            }
             setConfirmedOrderId(verifyData.dbOrderId)
             setCurrentStep("confirmation")
           } else {
